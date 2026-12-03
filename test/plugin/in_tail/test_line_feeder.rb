@@ -470,6 +470,30 @@ class IntailLineFeederTest < Test::Unit::TestCase
       )
     end
 
+    test 'drops the buffer with the invalid binary line when format_firstline is not set' do
+      parser = create_multiline_parser(firstline: nil, format1: '/^(?<key>\p{Alpha}+):(?<value>[^\n]*)/')
+      file_feed, tw = create_multiline_feed(parser)
+
+      assert_nothing_raised do
+        assert_true(file_feed.feed_lines(lines_with(Encoding::ASCII_8BIT, BAD_LINES + ["d:4\n"]), tw))
+      end
+      assert_equal(
+        [{ 'key' => 'a', 'value' => '1' }, { 'key' => 'c', 'value' => '3' }, { 'key' => 'd', 'value' => '4' }],
+        emitted_records
+      )
+    end
+
+    test 'flush_buffer drops a buffer with invalid bytes at the flush deadline' do
+      parser = create_multiline_parser(firstline: '/^\w+:/', format1: '/^(?<key>\w+):(?<value>.*)/')
+      file_feed, tw = create_multiline_feed(parser, flush_interval: 0)
+      file_feed.line_buffer = "b:2 caf\xE9\n".dup.force_encoding(Encoding::UTF_8)
+      file_feed.reset_timer
+
+      assert_nothing_raised { file_feed.on_notify(tw) }
+      assert_equal([], emitted_records)
+      assert_nil(file_feed.line_buffer)
+    end
+
     test 'flush_buffer drops the buffer with the invalid line' do
       parser = create_multiline_parser(firstline: '/^\w+:/', format1: '/^(?<key>\p{Alpha}+):(?<value>.*)/')
       file_feed, tw = create_multiline_feed(parser, flush_interval: 0)
