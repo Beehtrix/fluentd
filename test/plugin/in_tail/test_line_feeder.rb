@@ -415,17 +415,36 @@ class IntailLineFeederTest < Test::Unit::TestCase
     data('UTF-8 string with ASCII format_firstline' => [Encoding::UTF_8, '/^\w+:/'],
          'binary string with UTF-8 format_firstline' => [Encoding::ASCII_8BIT, '/^\p{Alpha}+:/'])
     test 'drops the buffered event and the invalid line in firstline?' do |(encoding, firstline)|
-      file_feed, tw = create_multiline_feed(create_multiline_parser(firstline: firstline))
+      parser = create_multiline_parser(firstline: firstline, format1: '/^(?<key>\p{Alpha}+):(?<value>.*)/')
+      file_feed, tw = create_multiline_feed(parser)
 
       assert_nothing_raised do
         assert_true(file_feed.feed_lines(lines_with(encoding, BAD_LINES), tw))
       end
-      # "a:1" is buffered when the invalid line is found, so it is dropped with it.
+      # The invalid line can't be taken as a first line, so it joins "a:1" and
+      # the event with the invalid line is dropped.
       # "c:3" stays buffered.
       assert_equal([], emitted_records)
 
       assert_true(file_feed.feed_lines(lines_with(encoding, ["d:4\n"]), tw))
       assert_equal([{ 'key' => 'c', 'value' => '3' }], emitted_records)
+    end
+
+    test 'emits the valid buffered event when the invalid line starts a new event' do
+      parser = create_multiline_parser(
+        firstline: '/^\d{4}-\d{2}-\d{2}/',
+        format1: '/^(?<date>\S+) (?<message>[^\n]*)/'
+      )
+      file_feed, tw = create_multiline_feed(parser)
+      lines = ["2026-12-01 start\n", "2026-12-02 caf\xE9\n", "  continued\n", "2026-12-03 next\n", "2026-12-04 last\n"]
+
+      assert_nothing_raised do
+        assert_true(file_feed.feed_lines(lines_with(Encoding::UTF_8, lines), tw))
+      end
+      assert_equal(
+        [{ 'date' => '2026-12-01', 'message' => 'start' }, { 'date' => '2026-12-03', 'message' => 'next' }],
+        emitted_records
+      )
     end
 
     test 'does not emit a truncated event when the invalid line is a continuation' do

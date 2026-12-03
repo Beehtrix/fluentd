@@ -185,12 +185,12 @@ module Fluent::Plugin
           file_feed.reset_timer
           lines.each { |line|
             begin
-              firstline = @parser.firstline?(line)
+              firstline = firstline?(line)
             rescue ArgumentError, Encoding::CompatibilityError => e
               # The line can't be checked, so it is unknown whether it continues the
               # buffered event or starts a new one. Emitting the buffered event could
               # emit it truncated, so drop it together with the bad line.
-              @log.warn 'invalid line found, dropping it and the buffered event', file: tail_watcher.path, line: line, buffered: lb, error: e.to_s
+              @log.warn 'invalid line found, dropping it and the buffered event', file: tail_watcher.path, line: line, error: e.to_s
               @log.debug_backtrace(e.backtrace)
               lb = nil
               next
@@ -229,6 +229,17 @@ module Fluent::Plugin
       end
 
       private
+
+      # Checks a copy of the line with the invalid bytes replaced when the line
+      # itself can't be checked. The copy is used only for this check, so the
+      # line goes to the buffer as it is and the parser drops only the event
+      # which has it.
+      def firstline?(line)
+        @parser.firstline?(line)
+      rescue ArgumentError, Encoding::CompatibilityError
+        copy = line.encoding == Encoding::ASCII_8BIT ? line.dup.force_encoding(Encoding::UTF_8) : line
+        @parser.firstline?(copy.scrub)
+      end
 
       # Errors raised in the block, by emit or the convert handler, are raised as before.
       # @return true if parsed, false if the parser raised on invalid bytes
