@@ -466,6 +466,28 @@ class IntailLineFeederTest < Test::Unit::TestCase
     end
   end
 
+  sub_test_case 'errors raised from the block of the parser' do
+    test 'flush_buffer does not rescue an ArgumentError raised by emit' do
+      @router.define_singleton_method(:emit) { |*| raise ArgumentError, 'raised by the output' }
+      file_feed, tw = create_file_feed(create_feeder(tag: 'tail', multiline_mode: true, parser: FirstlineParser.new))
+
+      assert_raise_message('raised by the output') do
+        file_feed.flush_buffer("s first\n", tw)
+      end
+    end
+
+    test 'the multiline parser without format_firstline does not rescue an ArgumentError raised by the convert handler' do
+      convert_handler = ->(_line, _es, _tw) { raise ArgumentError, 'raised by the handler' }
+      line_feeder = create_feeder(tag: 'tail', multiline_mode: true, parser: IncompleteUntilEndParser.new,
+                                  convert_handler: convert_handler)
+      file_feed, tw = create_file_feed(line_feeder)
+
+      assert_raise_message('raised by the handler') do
+        file_feed.feed_lines(["the end\n"], tw)
+      end
+    end
+  end
+
   # A plugin which overrides TailInput#setup_watcher may build the deprecated
   # TailWatcher::LineBufferTimerFlusher and pass it to TailWatcher by itself.
   # LineFeeder#feed_lines feeds the lines of such a watcher, keeping the line
